@@ -1,0 +1,7 @@
+Konfigurasi Apache dan CGI
+1. Apache digunakan sebagai web server.
+2. Modul CGI diaktifkan menggunakan perintan a2enmod cgid.
+3. Apache dijalankan menggunakan systemctl.
+4. Script CGI disimpan di /usr/lib/cgi-bin/hello.cgi
+5. Hak akses script diatur menggunakan chmod 755.
+6. Pengujian CGI dilakukan melalui browser menggunakan alamat IP Debian.
