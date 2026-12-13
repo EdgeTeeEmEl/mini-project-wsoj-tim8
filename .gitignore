@@ -3,3 +3,4 @@ logs/
 *.log
 *.key
 .env
+web_out/
