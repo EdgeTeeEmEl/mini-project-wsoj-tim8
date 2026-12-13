@@ -26,7 +26,7 @@ CONFIG_FILE="${CONFIG_FILE:-$SCRIPT_DIR/config/pipeline.conf}"
 export BASE_DIR LOG_FILE    # every stage uses the same project folder and the same log
 
 FETCH_SCRIPT="check_fetch_api.sh"
-TRANSFORM_SCRIPT="transformscript.sh"
+TRANSFORM_SCRIPT="transform.sh"
 STATUS_FILE="$BASE_DIR/logs/last_run.status"
 RUNS_CSV="$BASE_DIR/logs/runs.csv"
 LOCK_FILE="$BASE_DIR/logs/.run_pipeline.lock"
