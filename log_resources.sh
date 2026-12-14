@@ -37,10 +37,9 @@ load=$(awk '{print $1}' /proc/loadavg)
 memory=$(free -m | awk '/^Mem:/ {print $3 "/" $2}')
 disk=$(df -P "$BASE_DIR" | awk 'NR==2 {print $5}')
 processes=$(ps -e --no-headers | wc -l)
-top=$(top -b -n 1 2> /dev/null | head -n 12)
 
-printf '%s,%s,%s,%s,%s,%s,%s\n' \
-    "$timestamp" "$label" "$load" "$memory" "$disk" "$processes" "$top" \
+printf '%s,%s,%s,%s,%s,%s\n' \
+    "$timestamp" "$label" "$load" "$memory" "$disk" "$processes" \
     >> "$RESOURCE_LOG" || log WARN "Cannot write resource log"
 
 exit 0

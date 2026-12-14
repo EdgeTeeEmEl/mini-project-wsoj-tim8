@@ -62,36 +62,62 @@ if ! grep -F "[$APACHE_DAY:" "$APACHE_LOG" > "$RAW_FILE"; then
 fi
 
 # Ubah log Apache menjadi CSV
-awk '
-BEGIN {
-    FS = " "
-    OFS = ","
-    print "ip,time,method,path,status,bytes"
-}
-{
-    ip = $1
-    time = substr($4, 2)
-    method = $6
-    gsub(/"/, "", method)
-    path = $7
-    status = $9
-    bytes = $10
+perl - "$RAW_FILE" > "$CSV_FILE" <<'PERL' || die 3 "Gagal membuat CSV."
+use strict;
+use warnings;
 
-    if (ip != "" && method != "" && path != "" &&
-        status != "" && bytes != "") {
-        gsub(/,/, "%2C", path)
-        print ip, time, method, path, status, bytes
+my $file = shift @ARGV;
+
+open my $fh, '<', $file
+    or die "Tidak dapat membaca $file: $!";
+
+print "ip,time,method,path,status,bytes\n";
+
+while (my $line = <$fh>) {
+    chomp $line;
+
+    # Parse the standard Apache access-log request format.
+    if (
+        $line =~ /^(\S+)\s+\S+\s+\S+\s+\[([^\]]+)\]\s+"(\S+)\s+(.+?)\s+HTTP\/[^"]+"\s+(\d{3})\s+(\S+)/
+    ) {
+        my ($ip, $time, $method, $path, $status, $bytes) =
+            ($1, $2, $3, $4, $5, $6);
+
+        # Preserve the existing convention for commas in paths.
+        $path =~ s/,/%2C/g;
+
+        # Escape each field according to CSV quoting rules.
+        my @fields = ($ip, $time, $method, $path, $status, $bytes);
+
+        for (@fields) {
+            s/"/""/g;
+            $_ = qq("$_");
+        }
+
+        print join(",", @fields), "\n";
     }
 }
-' "$RAW_FILE" > "$CSV_FILE" || die 3 "Gagal membuat CSV."
+
+close $fh or die "Gagal membaca selesai dari $file: $!";
+PERL
 
 # Buat ringkasan
 {
     echo "Apache Access Log Summary"
     echo "Date: $DAY"
-    echo "Total requests: $(wc -l < "$RAW_FILE")"
+    echo "Total requests: $(($(wc -l < "$CSV_FILE") - 1))"
     echo "HTTP status counts:"
-    awk '{print $9}' "$RAW_FILE" | sort | uniq -c
+
+    awk -F, '
+        NR > 1 {
+            gsub(/"/, "", $5)
+            count[$5]++
+        }
+        END {
+            for (status in count)
+                printf "%5d %s\n", count[status], status
+        }
+    ' "$CSV_FILE" | sort -k2,2
 } > "$SUMMARY_FILE" || die 3 "Gagal membuat summary."
 
 if [[ ! -s "$RAW_FILE" ]]; then

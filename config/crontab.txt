@@ -21,4 +21,4 @@
 # For more information see the manual pages of crontab(5) and cron(8)
 # 
 # m h  dom mon dow   command
-*/15 * * * * /opt/pipeline/scripts/resource-log.sh >> /opt/pipeline/logs/resource.log 2>&1
+*/15 * * * * /home/noordin/minipro_pipeline/log_resources.sh >> /home/noordin/minipro_pipeline/logs/resources.log 2>&1
