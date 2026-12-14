@@ -11,7 +11,7 @@ set -u
 set -o pipefail
 umask 002
 
-BASE_DIR="${BASE_DIR:-/opt/minipro_pipeline}"
+BASE_DIR="${BASE_DIR:-$HOME/minipro_pipeline}"
 APACHE_LOG="/var/log/apache2/access.log"
 LOG_FILE="$BASE_DIR/logs/pipeline.log"
 
