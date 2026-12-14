@@ -20,4 +20,7 @@ for f in hooks/*; do
     ln -sf "../../hooks/$name" ".git/hooks/$name" && echo "installed hook: $name" && N=$((N + 1))
 done
 echo "$N hook(s) installed in $SCRIPT_DIR/.git/hooks"
+echo "We've been fighting so hard and"
+echo "So long for"
+echo "This ultimate destiny"
 exit 0

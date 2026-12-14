@@ -12,6 +12,7 @@
 #
 # WEB_ROOT is set in config/pipeline.conf (default: web_out/ inside the project, for testing;
 # on the demo VM point it at a folder under Apache's document root).
+# bismillah
 
 set -u
 set -o pipefail
@@ -250,7 +251,7 @@ trap 'rm -f "$TMP"' EXIT
         printf '<p class="small">No files yet.</p>\n'
     fi
 
-    printf '<hr>\n<p class="small">Data: <a href="https://sunrisesunset.io">Powered by SunriseSunset.io</a></p>\n'
+    printf '<hr>\n<p class="small">"The last of me just for you. All along front line." Data: <a href="https://sunrisesunset.io">Powered by SunriseSunset.io</a></p>\n'
     printf '</body>\n</html>\n'
 } > "$TMP"
 

@@ -9,6 +9,7 @@
 #          only root can install it:  su -c 'install -m 755 lookuptimes.cgi /usr/lib/cgi-bin/'
 #
 # exit codes: 0 ok   1 web/ folder missing   4 copy failed (folder missing or not writable)
+# bismillah
 
 set -u
 set -o pipefail
@@ -45,4 +46,6 @@ fi
 if [ -f "$BASE_DIR/lookuptimes.cgi" ] && [ -f "$CGI_INSTALLED" ] && ! cmp -s "$BASE_DIR/lookuptimes.cgi" "$CGI_INSTALLED"; then
     log WARN "$CGI_INSTALLED differs from the repo copy: ask root to run:  install -m 755 $BASE_DIR/lookuptimes.cgi $CGI_INSTALLED"
 fi
+echo "I am surrounded by a thousand guns and warrior’s crying, 'They’re here!'"
+echo "Now brace yourself!"
 exit 0

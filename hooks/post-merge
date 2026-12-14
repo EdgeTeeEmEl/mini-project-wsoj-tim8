@@ -46,4 +46,5 @@ if [ -x ./run_pipeline.sh ]; then
 else
     hook_log WARN "run_pipeline.sh not found or not executable"
 fi
+hook_log INFO "Now tell me what are we fighting for?"
 exit 0
