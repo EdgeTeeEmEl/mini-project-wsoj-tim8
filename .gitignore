@@ -3,3 +3,6 @@ logs/
 *.log
 *.key
 .env
+id_*
+web_out/
+config/local.conf
