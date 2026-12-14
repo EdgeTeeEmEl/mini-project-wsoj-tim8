@@ -1,0 +1,49 @@
+#!/bin/bash
+# hooks/post-merge - Git runs this after every merge or pull in this clone.
+# Rule from the assignment: when the code on branch "main" is updated, run the pipeline again
+# and refresh the web page.
+#
+#   on branch main : deploy.sh (copy web/ to Apache), then run_pipeline.sh
+#   any other      : do nothing
+# This hook ALWAYS exits 0, so a pipeline problem can never break "git pull" / "git merge".
+# Install it in a clone with:  ./install_hooks.sh
+
+unset GIT_DIR GIT_WORK_TREE
+ROOT="$(git rev-parse --show-toplevel 2> /dev/null)" || exit 0
+cd "$ROOT" || exit 0
+export BASE_DIR="$ROOT"
+export LOG_FILE="${LOG_FILE:-$ROOT/logs/pipeline.log}"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+hook_log() {   # hook_log LEVEL MESSAGE
+    mkdir -p "$ROOT/logs" 2> /dev/null
+    printf '%s [%s] post-merge: %s\n' "$(date '+%F %T')" "$1" "$2" >> "$LOG_FILE" 2> /dev/null
+    printf 'post-merge: %s\n' "$2" >&2
+}
+
+BRANCH="$(git rev-parse --abbrev-ref HEAD 2> /dev/null)"
+if [ "$BRANCH" != "main" ]; then
+    hook_log INFO "branch is '$BRANCH', not main: nothing to do"
+    exit 0
+fi
+
+hook_log INFO "main was updated: deploying the web page and re-running the pipeline"
+
+if [ -x ./deploy.sh ]; then
+    ./deploy.sh > /dev/null || hook_log WARN "deploy.sh exited with $?"
+else
+    hook_log WARN "deploy.sh not found or not executable"
+fi
+
+if [ -x ./run_pipeline.sh ]; then
+    ./run_pipeline.sh > /dev/null 2>&1
+    RC=$?
+    case "$RC" in
+        0)  hook_log INFO "run_pipeline.sh finished OK" ;;
+        12) hook_log INFO "another pipeline run is active: skipped (its result will include this update)" ;;
+        *)  hook_log WARN "run_pipeline.sh exited with $RC (see logs/last_run.status)" ;;
+    esac
+else
+    hook_log WARN "run_pipeline.sh not found or not executable"
+fi
+exit 0
