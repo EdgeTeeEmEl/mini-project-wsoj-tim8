@@ -4,3 +4,4 @@ logs/
 *.key
 .env
 web_out/
+config/local.conf
