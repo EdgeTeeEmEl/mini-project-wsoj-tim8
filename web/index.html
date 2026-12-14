@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunrise/Sunset times map</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<style>
+  body { font-family: sans-serif; margin: 0 auto; padding: 1rem; max-width: 56rem; color: #222; background: #fff; line-height: 1.4; }
+  h1 { font-size: 1.4rem; margin: 0 0 .3rem; }
+  a { color: #0645ad; }
+  .small { font-size: .85rem; color: #555; }
+  form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .8rem 0; }
+  label { display: flex; flex-direction: column; font-size: .85rem; color: #555; }
+  input { font-size: 1rem; padding: .3rem; width: 9rem; }
+  button { font-size: 1rem; padding: .35rem .9rem; }
+  #map { height: 24rem; border: 1px solid #ccc; }
+  #status { min-height: 1.4rem; margin: .5rem 0; }
+  #status.error { color: #c62828; font-weight: bold; }
+  #status.note { color: #b26a00; }
+  table { border-collapse: collapse; width: 100%; margin: .4rem 0; }
+  th, td { border: 1px solid #ccc; padding: .25rem .5rem; text-align: left; vertical-align: top; }
+  th { background: #f2f2f2; width: 40%; }
+  details { margin: .6rem 0; }
+  summary { cursor: pointer; }
+</style>
+</head>
+<body>
+
+<h1 id="title"></h1>
+<p class="small">Click the map, drag the pin, or type coordinates. &middot; <a id="dashboard-link"></a></p>
+
+<form id="form" novalidate>
+  <label>Latitude (-90 to 90) <input id="lat" inputmode="decimal" autocomplete="off"></label>
+  <label>Longitude (-180 to 180) <input id="lng" inputmode="decimal" autocomplete="off"></label>
+  <button type="submit">Look up</button>
+</form>
+
+<div id="map"></div>
+<p id="status" role="status"></p>
+
+<table id="summary"></table>
+<details id="full" hidden>
+  <summary id="full-summary"></summary>
+  <table id="full-table"></table>
+</details>
+
+<hr>
+<p class="small">Sun data: <a href="https://sunrisesunset.io">Powered by SunriseSunset.io</a>
+  &middot; Map: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</p>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ====================== CONFIG (edit here) ======================
+  const CONFIG = {
+    title: "Sunrise / sunset map",
+    apiUrl: "/cgi-bin/lookuptimes.cgi",          // the CGI wrapper (GET ?lat=..&lng=..)
+    dashboardUrl: "dashboard.html",              // link to the pipeline dashboard
+    dashboardText: "Pipeline dashboard",
+    defaultPin: { lat: -7.2575, lng: 112.7521 }, // Surabaya
+    zoom: 5,
+    timeoutMs: 80000,                            // a bit more than the server's 75 s limit
+    tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    tileAttribution: "&copy; OpenStreetMap contributors",
+    // rows of the result table: [key in "summary", label, formatter name from FORMAT below]
+    summaryRows: [
+      ["date",           "Date",        "text"],
+      ["timezone",       "Timezone",    "text"],
+      ["utc_offset_min", "UTC offset",  "offset"],
+      ["sunrise",        "Sunrise",     "time"],
+      ["sunset",         "Sunset",      "time"],
+      ["dawn",           "Dawn",        "time"],
+      ["dusk",           "Dusk",        "time"],
+      ["day_length_sec", "Day length",  "duration"],
+      ["sun_status",     "Sun status",  "text"]
+    ],
+    text: {
+      loading: "Looking up sun times...",
+      done: "Sun times for",
+      fullSummary: "See full fields",
+      badLat: "Latitude must be a number between -90 and 90.",
+      badLng: "Longitude must be a number between -180 and 180.",
+      timeout: "The lookup took too long. Please try again.",
+      network: "Cannot reach the server. Check the connection.",
+      generic: "The lookup failed (HTTP ",
+      sunStatus: {
+        polar_night: "Polar night: the sun does not rise at this place today.",
+        midnight_sun: "Midnight sun: the sun does not set at this place today."
+      }
+    }
+  };
+
+  // how values are shown (add a new formatter here, then use its name in summaryRows)
+  const FORMAT = {
+    text: function (v) { return v === null || v === undefined || v === "" ? "-" : String(v); },
+    time: function (v) {                       // 2026-12-13T05:05:10+07:00 -> 05:05:10
+      const m = /T(\d{2}:\d{2}:\d{2})/.exec(String(v || ""));
+      return m ? m[1] : "-";
+    },
+    offset: function (v) {                     // 420 -> UTC+07:00
+      if (typeof v !== "number") { return "-"; }
+      const a = Math.abs(v);
+      return "UTC" + (v < 0 ? "-" : "+") + String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0");
+    },
+    duration: function (v) {                   // 45178 -> 12 h 32 min
+      if (typeof v !== "number") { return "-"; }
+      return Math.floor(v / 3600) + " h " + String(Math.floor(v % 3600 / 60)).padStart(2, "0") + " min";
+    }
+  };
+  // =================================================================
+
+  const $ = function (id) { return document.getElementById(id); };
+  const T = CONFIG.text;
+
+  $("title").textContent = CONFIG.title;
+  $("dashboard-link").textContent = CONFIG.dashboardText;
+  $("dashboard-link").href = CONFIG.dashboardUrl;
+  $("full-summary").textContent = T.fullSummary;
+
+  // ---------- map ----------
+  const start = [CONFIG.defaultPin.lat, CONFIG.defaultPin.lng];
+  const map = L.map("map").setView(start, CONFIG.zoom);
+  L.tileLayer(CONFIG.tileUrl, { attribution: CONFIG.tileAttribution, maxZoom: 18 }).addTo(map);
+  const marker = L.marker(start, { draggable: true }).addTo(map);
+
+  map.on("click", function (e) { const p = e.latlng.wrap(); setPin(p.lat, p.lng); });
+  marker.on("dragend", function () { const p = marker.getLatLng().wrap(); setPin(p.lat, p.lng); });
+
+  // ---------- form ----------
+  $("form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const lat = parseNumber($("lat").value);
+    const lng = parseNumber($("lng").value);
+    if (lat === null || lat < -90 || lat > 90) { return setStatus(T.badLat, "error"); }
+    if (lng === null || lng < -180 || lng > 180) { return setStatus(T.badLng, "error"); }
+    setPin(lat, lng);
+    map.panTo([lat, lng]);
+  });
+
+  function parseNumber(s) {
+    s = String(s).trim().replace(",", ".");
+    return /^-?\d{1,3}(\.\d{1,10})?$/.test(s) ? Number(s) : null;
+  }
+
+  // ---------- lookup ----------
+  let pending = null;
+
+  function setPin(lat, lng) {
+    lat = round4(lat); lng = round4(lng);
+    marker.setLatLng([lat, lng]);
+    $("lat").value = lat;
+    $("lng").value = lng;
+    lookup(lat, lng);
+  }
+
+  function round4(n) { return Math.round(n * 10000) / 10000; }
+
+  function setStatus(msg, kind) {
+    const el = $("status");
+    el.textContent = msg;
+    el.className = kind || "";
+  }
+
+  async function lookup(lat, lng) {
+    if (pending) { pending.abort(); }                       // a newer click replaces the older request
+    const ctl = new AbortController();
+    pending = ctl;
+    const timer = setTimeout(function () { ctl.timedOut = true; ctl.abort(); }, CONFIG.timeoutMs);
+    setStatus(T.loading);
+    try {
+      const url = CONFIG.apiUrl + "?lat=" + encodeURIComponent(lat) + "&lng=" + encodeURIComponent(lng);
+      const res = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+      let data = null;
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      if (!res.ok || !data || data.ok !== true) {
+        const msg = data && data.error ? data.error : T.generic + res.status + ")";
+        return fail(msg);
+      }
+      render(data, lat, lng);
+    } catch (err) {
+      if (ctl.timedOut) { fail(T.timeout); }
+      else if (err.name !== "AbortError") { fail(T.network); }   // AbortError = replaced by a newer lookup
+    } finally {
+      clearTimeout(timer);
+      if (pending === ctl) { pending = null; }
+    }
+  }
+
+  function fail(msg) {
+    setStatus(msg, "error");
+    $("summary").textContent = "";
+    $("full").hidden = true;
+    marker.closePopup();
+  }
+
+  // ---------- show the result ----------
+  function render(data, lat, lng) {
+    const s = data.summary || {};
+    const status = s.sun_status || "";
+    const note = T.sunStatus[status];
+    setStatus(note ? note : T.done + " " + lat + ", " + lng, note ? "note" : "");
+
+    const table = $("summary");
+    table.textContent = "";
+    CONFIG.summaryRows.forEach(function (row) {
+      addRow(table, row[1], (FORMAT[row[2]] || FORMAT.text)(s[row[0]]));
+    });
+
+    const full = {};
+    flatten(data.full || {}, "", full);
+    const fullTable = $("full-table");
+    fullTable.textContent = "";
+    Object.keys(full).forEach(function (k) { addRow(fullTable, k, FORMAT.text(full[k])); });
+    $("full").hidden = false;
+
+    const box = document.createElement("div");
+    box.textContent = lat + ", " + lng + " | sunrise " + FORMAT.time(s.sunrise) + " | sunset " + FORMAT.time(s.sunset);
+    marker.bindPopup(box).openPopup();
+  }
+
+  function addRow(table, label, value) {
+    const tr = table.insertRow();
+    const th = document.createElement("th");
+    th.textContent = label;
+    tr.appendChild(th);
+    tr.insertCell().textContent = value;
+  }
+
+  function flatten(obj, prefix, out) {       // nested objects -> flat names, same style as the CSV
+    Object.keys(obj).forEach(function (k) {
+      const v = obj[k], name = prefix ? prefix + "_" + k : k;
+      if (v && typeof v === "object" && !Array.isArray(v)) { flatten(v, name, out); }
+      else { out[name] = Array.isArray(v) ? JSON.stringify(v) : v; }
+    });
+  }
+
+  setPin(CONFIG.defaultPin.lat, CONFIG.defaultPin.lng);   // first lookup on page load
+})();
+</script>
+</body>
+</html>

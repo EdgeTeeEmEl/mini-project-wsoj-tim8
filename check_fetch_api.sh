@@ -140,12 +140,15 @@ mkdir -p "$RAW_DIR" || die 6 "cannot create folder: $RAW_DIR"
 TMP=$(mktemp "$RAW_DIR/.fetch.XXXXXX") || die 6 "cannot create a temporary file in $RAW_DIR"
 ERR=$(mktemp) || die 6 "cannot create a temporary file for curl messages"
 
+TZ_ARGS=()
+[ "$TZNAME" = "auto" ] || TZ_ARGS=(--data-urlencode "timezone=$TZNAME")
+
 # -G + --data-urlencode builds and encodes the query string for us
 HTTP_INFO=$(curl -sS --max-time 15 --retry 2 --retry-delay 1 \
     -G \
     --data-urlencode "lat=$LAT" \
     --data-urlencode "lng=$LNG" \
-    --data-urlencode "timezone=$TZNAME" \
+    "${TZ_ARGS[@]}" \
     --data-urlencode "date=today" \
     --data-urlencode "formatted=0" \
     -o "$TMP" -w '%{http_code} %{time_total}' \
