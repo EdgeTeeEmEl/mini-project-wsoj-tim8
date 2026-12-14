@@ -1,0 +1,12 @@
+# crontab for the user "pipeline" - install with:   crontab crontab/pipeline.cron
+# check with:  crontab -l        remove with:  crontab -r
+# cron has almost no environment, so everything needed is set here.
+MAILTO=""
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+BASE_DIR=/home/pipeline/minipro_pipeline
+
+# minute hour day month weekday  command
+*/30 * * * *  cd $BASE_DIR && ./run_pipeline.sh >> logs/cron.log 2>&1
+0 2 * * *     cd $BASE_DIR && ./backup.sh >> logs/cron.log 2>&1
+30 2 * * *    cd $BASE_DIR && ./archive.sh >> logs/cron.log 2>&1
