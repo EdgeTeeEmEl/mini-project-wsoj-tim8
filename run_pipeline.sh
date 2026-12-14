@@ -6,7 +6,7 @@
 #        ./run_pipeline.sh <label> <lat> <lng> <timezone>
 #
 # stages : 1 check_fetch_api.sh (network check + fetch)   required
-#          2 transform.sh                                 required
+#          2 transformscript.sh                                 required
 #          3 every script in OPTIONAL_STAGES (config)     optional: a missing script is
 #            skipped, a failing one marks the run DEGRADED
 # writes : logs/pipeline.log      one line per stage + one summary line per run
@@ -26,7 +26,7 @@ CONFIG_FILE="${CONFIG_FILE:-$SCRIPT_DIR/config/pipeline.conf}"
 export BASE_DIR LOG_FILE    # every stage uses the same project folder and the same log
 
 FETCH_SCRIPT="check_fetch_api.sh"
-TRANSFORM_SCRIPT="transform.sh"
+TRANSFORM_SCRIPT="transformscript.sh"
 STATUS_FILE="$BASE_DIR/logs/last_run.status"
 RUNS_CSV="$BASE_DIR/logs/runs.csv"
 LOCK_FILE="$BASE_DIR/logs/.run_pipeline.lock"
