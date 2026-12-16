@@ -13,7 +13,7 @@ Sistem ini mengambil waktu matahari terbit (*sunrise*) dan matahari terbenam (*s
 - **Sumber data:** https://api.sunrisesunset.io/json. Atribusi "Powered by SunriseSunset.io" ditampilkan pada halaman web.
 - **Alur terjadwal:** `cron` menjalankan `run_pipeline.sh` setiap 30 menit untuk lokasi default (Surabaya, -7.2575, 112.7521, Asia/Jakarta). Skrip ini mengambil dan mentransformasikan data, mengumpulkan log Apache, menghitung statistik, serta membangun ulang dashboard.
 - **Alur berdasarkan permintaan (*on-demand*):** Halaman peta memanggil `lookuptimes.cgi`, yang meneruskan nilai lintang dan bujur yang telah divalidasi ke `lookuptimes_worker.sh`. Worker tersebut menjalankan skrip pengambilan dan transformasi data yang sama, kemudian mengembalikan satu baris JSON.
-- **Pemeliharaan sistem:** `backup.sh` menyalin direktori `data/` ke pengguna khusus pencadangan pada pukul 02.00, sedangkan `archive.sh` mengompresi data mentah lama pada pukul 02.30.
+- **Pemeliharaan sistem:** `backup.sh` menyalin direktori `data/clean/` ke pengguna khusus pencadangan pada pukul 02.00, sedangkan `archive.sh` mengompresi data mentah lama pada pukul 02.30.
 - **Deployment:** Push Git ke branch `main` memicu hook `post-merge` pada server, yang menjalankan `deploy.sh` dan kemudian pipeline.
 
 Respons HTTP 200 dari API tidak serta-merta menandakan keberhasilan. Skrip juga memeriksa field `status` pada respons. Di wilayah kutub, nilai matahari terbit dan matahari terbenam dapat bernilai `null`. Kondisi ini dicatat pada kolom `sun_status` dengan nilai `normal`, `midnight_sun`, atau `polar_night`.
@@ -108,13 +108,13 @@ Seluruh skrip berada di direktori utama proyek dan dijalankan oleh pengguna `pip
 | `check_fetch_api.sh` | Memeriksa DNS, ping, dan port 443, kemudian memanggil API menggunakan `curl`. Menolak respons non-200, JSON yang tidak valid, serta status API selain `OK`. JSON mentah disimpan di `data/raw/<date>/`. Parameter zona waktu otomatis tidak disertakan agar API dapat mendeteksinya sendiri. | `./check_fetch_api.sh` (default), `--check-only`, atau `<label> <lat> <lng> <timezone>` |
 | `transformscript.sh` | Mengubah satu file JSON mentah menjadi satu baris CSV di `sunrise_core.csv` (13 kolom) dan `sunrise_full.csv`. Data duplikat berdasarkan kombinasi tanggal, lintang, dan bujur akan dilewati. | `./transformscript.sh <raw_json> <label> <lat> <lng>` |
 | `run_pipeline.sh` | Menjalankan seluruh pipeline dengan penguncian `flock`: pengambilan data, transformasi, kemudian setiap skrip dalam `OPTIONAL_STAGES`. Kegagalan tahap opsional menandai proses sebagai `DEGRADED`, sedangkan tahap yang tidak tersedia akan dilewati. Menulis `logs/last_run.status` dan satu baris ke `logs/runs.csv`. Menjalankan `log_resources.sh start` dan `log_resources.sh end` jika skrip tersebut tersedia. | `./run_pipeline.sh` atau `<label> <lat> <lng> <timezone>` |
-| `log_resources.sh` | Menambahkan snapshot `ps` dan `top` beserta label ke log resource. Log dirotasi saat mencapai 1 MB. Kegagalan skrip ini tidak menggagalkan pipeline. | `./log_resources.sh start` atau `./log_resources.sh end` |
+| `log_resources.sh` | Menambahkan satu baris CSV ke `logs/resources.log` berisi waktu, label, beban rata-rata (`/proc/loadavg`), memori (`free -m`), penggunaan disk (`df`), dan jumlah proses (`ps -e`). Kegagalan skrip ini tidak menggagalkan pipeline. | `./log_resources.sh start` atau `./log_resources.sh end` |
 | `collect_logs.sh` | Mengekstrak baris Apache access log untuk satu hari ke file CSV mentah dan bersih. Tidak adanya permintaan pada hari tersebut bukan merupakan kesalahan. | `./collect_logs.sh [YYYY-MM-DD]` |
 | `stats.sh` | Membaca seluruh file `sunrise_core.csv` dan `logs/runs.csv`, kemudian menulis `data/clean/stats_latest.txt` yang berisi 19 baris `key=value`, seperti `lookups_total`, `day_hours_max`, dan `runs_ok`. | `./stats.sh` |
 | `gen_dashboard.sh` | Membuat `dashboard.html` yang hanya menggunakan HTML dan CSS. Dashboard menampilkan indikator kesehatan sistem, kartu ringkasan, lookup terbaru, 10 eksekusi terakhir, serta tautan unduhan CSV untuk tujuh hari terakhir. Seluruh nilai di-escape untuk HTML. | `./gen_dashboard.sh` |
 | `lookuptimes_worker.sh` | Memvalidasi lintang dan bujur, membulatkan keduanya hingga empat angka desimal, menggunakan kembali hasil pada hari yang sama jika tersedia, atau mengambil dan mentransformasikan data baru. Menghasilkan satu baris JSON `{ok, cached, saved, summary, full}` atau `{ok:false, error}`. | `./lookuptimes_worker.sh <lat> <lng>` |
 | `lookuptimes.cgi` | Entry point Apache. Hanya menerima `GET`, mem-parsing query string secara ketat, menjalankan worker melalui `sudo -n -u pipeline` dengan batas waktu 75 detik, dan memetakan hasilnya ke status HTTP. | `/cgi-bin/lookuptimes.cgi?lat=<lat>&lng=<lng>` |
-| `backup.sh` | Menjalankan `rsync -az --partial` untuk menyalin `data/` ke `BACKUP_TARGET` melalui SSH key. Tidak menggunakan `--delete` dan berjalan dengan penguncian. | `./backup.sh` |
+| `backup.sh` | Menjalankan `rsync -az --partial` untuk menyalin `data/clean/` ke `BACKUP_TARGET` melalui SSH key. Tidak menggunakan `--delete` dan berjalan dengan penguncian. | `./backup.sh` |
 | `archive.sh` | Mengemas data mentah yang lebih lama dari N hari menjadi `.tar.gz`, memverifikasi arsip menggunakan `tar -tzf`, dan hanya menghapus file mentah setelah verifikasi berhasil. CSV bersih tetap dipertahankan. | `./archive.sh [--days N] [--dry-run]` (default: 7 hari) |
 | `deploy.sh` | Menyalin `web/` ke `DEPLOY_DIR` menggunakan `rsync` dan memberikan peringatan jika CGI yang terpasang berbeda dari salinan dalam repositori. | `./deploy.sh` |
 | `hooks/post-merge` | Git hook yang hanya aktif pada branch `main`. Menjalankan `deploy.sh`, kemudian `run_pipeline.sh`. Selalu keluar dengan kode 0 agar tidak pernah menggagalkan `git pull`. | Otomatis setelah `git pull` atau `git merge` |
@@ -147,12 +147,12 @@ echo $?
 | `transformscript.sh` | `0`: baris berhasil ditulis atau duplikat dilewati; `1`: argumen salah, termasuk lintang/bujur di luar rentang; `2`: file tidak ditemukan atau JSON tidak valid; `3`: status API bukan `OK`; `4`: output tidak dapat ditulis. |
 | `run_pipeline.sh` | `0`: eksekusi selesai dengan status `OK` atau `DEGRADED`; `1`: argumen atau konfigurasi salah; `10`: tahap pengambilan data gagal; `11`: tahap transformasi gagal; `12`: eksekusi lain sedang berlangsung. |
 | `log_resources.sh` | `0`: selalu. Masalah hanya dilaporkan melalui `stderr`. |
-| `collect_logs.sh` | `0`: berhasil, termasuk ketika tidak ada permintaan pada hari tersebut; `1`: argumen atau tanggal salah; `2`: access log tidak tersedia atau tidak dapat dibaca (tambahkan `pipeline` ke grup `adm`); `4`: output tidak dapat ditulis. |
+| `collect_logs.sh` | `0`: berhasil, termasuk ketika tidak ada permintaan pada hari tersebut; `1`: argumen atau tanggal salah; `2`: access log tidak tersedia atau tidak dapat dibaca (tambahkan `pipeline` ke grup `adm`); `3`: folder atau file keluaran tidak dapat dibuat. |
 | `stats.sh` | `0`: berhasil. Jika belum ada data, jumlah akan bernilai nol dan peringatan `WARN` dicatat; `4`: file output tidak dapat ditulis. |
 | `gen_dashboard.sh` | `0`: berhasil; `4`: tidak dapat menulis ke `WEB_ROOT`. |
 | `lookuptimes_worker.sh` | `0`: berhasil; `20`: input tidak valid; `21`: jaringan tidak tersedia; `22`: API atau pengambilan data gagal; `23`: kesalahan internal. |
 | `lookuptimes.cgi` | Selalu keluar dengan kode `0`; kesalahan dilaporkan melalui status HTTP di bawah. |
-| `backup.sh` | `0`: berhasil; `1`: konfigurasi salah, tool atau key tidak tersedia; `2`: `rsync` gagal; `3`: target tidak dapat dijangkau; `4`: proses backup lain sedang berjalan. |
+| `backup.sh` | `0`: berhasil; `1`: konfigurasi salah, tool atau key tidak tersedia; `2`: `rsync` gagal; `3`: target tidak dapat dijangkau atau tidak dapat ditulis. |
 | `archive.sh` | `0`: berhasil, termasuk ketika tidak ada data untuk diarsipkan; `1`: argumen salah; `4`: setidaknya satu arsip gagal atau tidak lolos verifikasi, tetapi arsip lainnya tetap diproses; `5`: proses pengarsipan lain sedang berjalan. |
 | `deploy.sh` | `0`: berhasil; `1`: direktori `web/` tidak ditemukan; `4`: penyalinan gagal karena target tidak tersedia atau tidak dapat ditulisi. |
 | `hooks/post-merge` | `0`: selalu. |
@@ -257,7 +257,7 @@ Apa pun hasil eksekusinya, hook selalu keluar dengan kode `0`. Dengan demikian, 
 
 ## Backup dan pengarsipan
 
-`backup.sh` menyinkronkan direktori `data/` ke target berikut:
+`backup.sh` menyinkronkan direktori `data/clean/` ke target berikut:
 
 ```text
 minibackup@localhost:/home/minibackup/minipro/
